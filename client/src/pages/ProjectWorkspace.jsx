@@ -3,6 +3,7 @@ import { useParams, useNavigate, Link } from "react-router-dom";
 import { api } from "../lib/api";
 import AppShell from "../components/AppShell";
 import AnswerCard from "../components/AnswerCard";
+import WebSearchDialog from "../components/WebSearchDialog";
 
 const ACCEPT = ".txt,.md,.pdf,.docx,.xlsx";
 
@@ -26,6 +27,12 @@ export default function ProjectWorkspacePage() {
   const [docScope, setDocScope] = useState(scopes[0]);
   const [ingesting, setIngesting] = useState(false);
   const [ingestMsg, setIngestMsg] = useState(null);
+
+  // Web search ingestion state
+  const [searchQuery, setSearchQuery] = useState("");
+  const [searching, setSearching] = useState(false);
+  const [searchResults, setSearchResults] = useState(null);
+  const [webIngesting, setWebIngesting] = useState(false);
 
   // Ask state
   const [question, setQuestion] = useState("");
@@ -77,6 +84,42 @@ export default function ProjectWorkspacePage() {
       setError(err.message);
     } finally {
       setIngesting(false);
+    }
+  }
+
+  async function handleWebSearch(e) {
+    e.preventDefault();
+    if (!searchQuery.trim()) return;
+    setSearching(true);
+    setError(null);
+    setIngestMsg(null);
+    setSearchResults(null);
+    try {
+      const res = await api.projects.webSearch(id, { query: searchQuery.trim() });
+      setSearchResults(res.results || []);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setSearching(false);
+    }
+  }
+
+  async function handleWebIngest(selections) {
+    setWebIngesting(true);
+    setError(null);
+    try {
+      const res = await api.projects.ingestWeb(id, { selections, visibilityScope: docScope });
+      const n = res.ingested.length;
+      let msg = `Ingested ${n} web result${n !== 1 ? "s" : ""}.`;
+      if (res.failed.length) msg += ` ${res.failed.length} failed.`;
+      setIngestMsg(msg);
+      setSearchResults(null);
+      setSearchQuery("");
+      load();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setWebIngesting(false);
     }
   }
 
@@ -193,6 +236,34 @@ export default function ProjectWorkspacePage() {
               {ingesting ? "Embedding…" : "Ingest document"}
             </button>
           </form>
+
+          {/* Web search ingestion */}
+          <form onSubmit={handleWebSearch} style={{ marginTop: 16, background: "var(--background)", border: "1px solid var(--border)", borderRadius: 8, padding: "18px 20px" }}>
+            <label style={labelStyle}>Or search the web</label>
+            <div style={{ display: "flex", gap: 12 }}>
+              <input
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="e.g. refund reconciliation best practices"
+                style={{ ...inputStyle, marginBottom: 0 }}
+              />
+              <button type="submit" disabled={searching || !searchQuery.trim()} style={primaryBtn(searching || !searchQuery.trim())}>
+                {searching ? "Searching…" : "Search"}
+              </button>
+            </div>
+            <div style={{ fontSize: 12, color: "var(--text-secondary)", marginTop: 8 }}>
+              Results will be added with the “{docScope}” visibility scope selected above.
+            </div>
+          </form>
+
+          {searchResults && (
+            <WebSearchDialog
+              results={searchResults}
+              ingesting={webIngesting}
+              onCancel={() => setSearchResults(null)}
+              onConfirm={handleWebIngest}
+            />
+          )}
         </section>
 
         {/* Documents */}

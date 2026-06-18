@@ -11,6 +11,7 @@ import assert from "node:assert/strict";
 
 process.env.EMBEDDING_MODE = "stub";
 process.env.PROVIDER_MODE = "mock";
+process.env.SEARCH_MODE = "stub"; // offline canned web search/scrape
 process.env.USE_PGLITE = "true";
 process.env.PGLITE_DATA_DIR = "memory://";
 process.env.SESSION_SECRET = process.env.SESSION_SECRET || "test-secret";
@@ -159,4 +160,95 @@ test("asking in a project outside the user's scope returns 404", async () => {
     .set(auth(bobToken))
     .send({ question: "anything" });
   assert.equal(res.status, 404);
+});
+
+test("web search returns results and an empty query is rejected", async () => {
+  const create = await request(app)
+    .post("/api/projects")
+    .set(auth(aliceToken))
+    .send({ name: "Web Search KB", visibilityScope: "eng" });
+  const projectId = create.body.project.id;
+
+  const empty = await request(app)
+    .post(`/api/projects/${projectId}/search`)
+    .set(auth(aliceToken))
+    .send({ query: "  " });
+  assert.equal(empty.status, 400);
+
+  const res = await request(app)
+    .post(`/api/projects/${projectId}/search`)
+    .set(auth(aliceToken))
+    .send({ query: "refund reconciliation" });
+  assert.equal(res.status, 200);
+  assert.ok(res.body.results.length > 0);
+  assert.ok(res.body.results.every((r) => r.url && r.title));
+});
+
+test("web ingestion scrapes selections, stores web docs, and is retrievable", async () => {
+  const create = await request(app)
+    .post("/api/projects")
+    .set(auth(aliceToken))
+    .send({ name: "Web Ingest KB", visibilityScope: "eng" });
+  const projectId = create.body.project.id;
+
+  const search = await request(app)
+    .post(`/api/projects/${projectId}/search`)
+    .set(auth(aliceToken))
+    .send({ query: "payments checkout" });
+  const selections = search.body.results.slice(0, 2).map((r) => ({ title: r.title, url: r.url }));
+  assert.equal(selections.length, 2);
+
+  const ingest = await request(app)
+    .post(`/api/projects/${projectId}/documents/web`)
+    .set(auth(aliceToken))
+    .send({ selections, visibilityScope: "eng" });
+  assert.equal(ingest.status, 201);
+  assert.equal(ingest.body.ingested.length, 2);
+  assert.equal(ingest.body.failed.length, 0);
+  assert.ok(ingest.body.ingested.every((d) => d.chunkCount >= 1 && d.url));
+
+  // The scraped content is retrievable via the normal ask flow.
+  const ask = await request(app)
+    .post(`/api/projects/${projectId}/ask`)
+    .set(auth(aliceToken))
+    .send({ question: "refund reconciliation payments checkout" });
+  assert.equal(ask.status, 200);
+  assert.ok(ask.body.citations.length > 0);
+});
+
+test("web ingestion rejects an out-of-scope visibility scope", async () => {
+  const create = await request(app)
+    .post("/api/projects")
+    .set(auth(aliceToken))
+    .send({ name: "Web Scope KB", visibilityScope: "eng" });
+  const projectId = create.body.project.id;
+
+  const res = await request(app)
+    .post(`/api/projects/${projectId}/documents/web`)
+    .set(auth(bobToken)) // Bob lacks eng scope; project is eng-scoped → 404 before scope check
+    .send({ selections: [{ title: "x", url: "https://example.com/x" }], visibilityScope: "eng" });
+  assert.equal(res.status, 404);
+
+  // Bob in his own project cannot ingest with a scope he lacks → 403.
+  const bobProj = await request(app)
+    .post("/api/projects")
+    .set(auth(bobToken))
+    .send({ name: "Bob KB", visibilityScope: "mobile" });
+  const forbidden = await request(app)
+    .post(`/api/projects/${bobProj.body.project.id}/documents/web`)
+    .set(auth(bobToken))
+    .send({ selections: [{ title: "x", url: "https://example.com/x" }], visibilityScope: "payments" });
+  assert.equal(forbidden.status, 403);
+});
+
+test("web ingestion requires at least one selection", async () => {
+  const create = await request(app)
+    .post("/api/projects")
+    .set(auth(aliceToken))
+    .send({ name: "Web Empty Sel KB", visibilityScope: "eng" });
+  const res = await request(app)
+    .post(`/api/projects/${create.body.project.id}/documents/web`)
+    .set(auth(aliceToken))
+    .send({ selections: [], visibilityScope: "eng" });
+  assert.equal(res.status, 400);
 });
