@@ -62,6 +62,18 @@ export const api = {
       }),
     // formData carries: title, visibilityScope, and either `file` or `text`.
     ingest: (id, formData) => requestForm(`/projects/${id}/documents`, formData),
+    // Web search: returns { results: [{title,url,snippet}] }. Nothing is ingested yet.
+    webSearch: (id, { query, maxResults }) =>
+      request(`/projects/${id}/search`, {
+        method: "POST",
+        body: JSON.stringify({ query, maxResults }),
+      }),
+    // Ingest selected web results: selections = [{title,url}].
+    ingestWeb: (id, { selections, visibilityScope }) =>
+      request(`/projects/${id}/documents/web`, {
+        method: "POST",
+        body: JSON.stringify({ selections, visibilityScope }),
+      }),
     ask: (id, question) =>
       request(`/projects/${id}/ask`, {
         method: "POST",

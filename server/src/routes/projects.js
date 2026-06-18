@@ -7,6 +7,7 @@ import { query } from "../db/client.js";
 import { extractText, isSupported, ExtractError } from "../services/extractText.js";
 import { ingestDocument } from "../services/ingestService.js";
 import { retrieveChunks } from "../services/retrievalService.js";
+import { SearchError } from "../providers/search/PythonSearchProvider.js";
 
 export const projectsRouter = Router();
 
@@ -15,6 +16,8 @@ projectsRouter.use(requireSession);
 
 const MAX_FILE_BYTES = 10 * 1024 * 1024; // 10MB
 const MAX_TEXT_CHARS = 2_000_000;
+const MAX_SEARCH_RESULTS = 10;
+const MAX_WEB_SELECTIONS = 10;
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: MAX_FILE_BYTES } });
 
 // Run multer for one optional file field, mapping upload errors to 400.
@@ -166,6 +169,97 @@ projectsRouter.post("/:id/documents", uploadSingle("file"), async (req, res, nex
     });
   } catch (err) {
     if (err instanceof ExtractError) return res.status(422).json({ error: { message: err.message } });
+    next(err);
+  }
+});
+
+// POST /api/projects/:id/search — search the web for candidate sources.
+// Returns lightweight {title,url,snippet} hits for the user to review/select;
+// nothing is ingested here.
+projectsRouter.post("/:id/search", async (req, res, next) => {
+  try {
+    const project = await getVisibleProject(req.params.id, req.currentUser.scopes);
+    if (!project) return res.status(404).json({ error: { message: "Project not found or not accessible" } });
+
+    const queryText = (req.body.query || "").trim();
+    if (!queryText) return res.status(400).json({ error: { message: "query is required" } });
+
+    const requested = Number(req.body.maxResults) || 8;
+    const max = Math.max(1, Math.min(requested, MAX_SEARCH_RESULTS));
+
+    const results = await providers.search.search(queryText, { max });
+    res.json({ results });
+  } catch (err) {
+    if (err instanceof SearchError) return res.status(502).json({ error: { message: err.message } });
+    next(err);
+  }
+});
+
+// POST /api/projects/:id/documents/web — scrape selected search results and
+// ingest each as a "web" document. Partial failures are reported, not fatal.
+projectsRouter.post("/:id/documents/web", async (req, res, next) => {
+  try {
+    const scopes = req.currentUser.scopes;
+    const project = await getVisibleProject(req.params.id, scopes);
+    if (!project) return res.status(404).json({ error: { message: "Project not found or not accessible" } });
+
+    const visibilityScope = req.body.visibilityScope || project.visibility_scope;
+    if (!scopes.includes(visibilityScope)) {
+      return res.status(403).json({ error: { message: `You cannot ingest with scope "${visibilityScope}"` } });
+    }
+
+    const selections = Array.isArray(req.body.selections) ? req.body.selections : [];
+    if (selections.length === 0) {
+      return res.status(400).json({ error: { message: "Provide at least one selection to ingest" } });
+    }
+    if (selections.length > MAX_WEB_SELECTIONS) {
+      return res.status(400).json({ error: { message: `At most ${MAX_WEB_SELECTIONS} results can be ingested at once` } });
+    }
+
+    const ingested = [];
+    const failed = [];
+
+    for (const sel of selections) {
+      const url = (sel?.url || "").trim();
+      if (!url) {
+        failed.push({ url: sel?.url || "", error: "Missing url" });
+        continue;
+      }
+      try {
+        const scraped = await providers.search.scrape(url);
+        const content = (scraped.text || "").trim();
+        if (!content) {
+          failed.push({ url, error: "No text extracted" });
+          continue;
+        }
+        if (content.length > MAX_TEXT_CHARS) {
+          failed.push({ url, error: "Content is too large to ingest" });
+          continue;
+        }
+        const title = (sel.title || scraped.title || url).trim();
+        const result = await ingestDocument(
+          {
+            projectId: project.id,
+            title,
+            content,
+            visibilityScope,
+            ownerId: req.currentUser.id,
+            sourceFormat: "web",
+            sourceSystem: "web",
+            sourceUrl: url,
+          },
+          { embedder: providers.embedder }
+        );
+        ingested.push({ documentId: result.documentId, title, url, chunkCount: result.chunkCount });
+      } catch (err) {
+        const msg = err instanceof SearchError ? err.message : "Failed to scrape or ingest";
+        failed.push({ url, error: msg });
+      }
+    }
+
+    const status = ingested.length === 0 ? 422 : 201;
+    res.status(status).json({ ingested, failed });
+  } catch (err) {
     next(err);
   }
 });

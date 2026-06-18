@@ -10,15 +10,15 @@ import { chunkText } from "./chunker.js";
  * The embedder is injected for testability.
  */
 export async function ingestDocument(
-  { projectId, title, content, visibilityScope, ownerId, sourceFormat },
+  { projectId, title, content, visibilityScope, ownerId, sourceFormat, sourceSystem = "upload", sourceUrl = null },
   { embedder }
 ) {
   const docId = `doc-${crypto.randomUUID()}`;
 
   await query(
-    `INSERT INTO documents (id, title, owner_id, visibility_scope, source_system, project_id, content)
-     VALUES ($1, $2, $3, $4, 'upload', $5, $6)`,
-    [docId, title, ownerId, visibilityScope, projectId, content]
+    `INSERT INTO documents (id, title, owner_id, visibility_scope, source_system, source_url, project_id, content)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+    [docId, title, ownerId, visibilityScope, sourceSystem, sourceUrl, projectId, content]
   );
 
   const chunks = chunkText(content);
