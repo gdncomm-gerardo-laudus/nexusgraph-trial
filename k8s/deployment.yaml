@@ -1,0 +1,40 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: nexusgraph
+  namespace: default
+  labels:
+    app: nexusgraph
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: nexusgraph
+  template:
+    metadata:
+      labels:
+        app: nexusgraph
+    spec:
+      containers:
+        - name: nexusgraph
+          image: REGISTRY/nexusgraph:TAG
+          ports:
+            - containerPort: 3000
+          envFrom:
+            - configMapRef:
+                name: nexusgraph-config
+            - secretRef:
+                name: nexusgraph-secrets
+          readinessProbe:
+            httpGet:
+              path: /api/auth/users
+              port: 3000
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          resources:
+            requests:
+              memory: "256Mi"
+              cpu: "250m"
+            limits:
+              memory: "512Mi"
+              cpu: "500m"

@@ -1,0 +1,11 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: nexusgraph-config
+  namespace: default
+data:
+  NODE_ENV: "production"
+  PORT: "3000"
+  PROVIDER_MODE: "mock"
+  # DATABASE_URL injected via Secret — do not set here
+  # SESSION_SECRET injected via Secret — do not set here

@@ -1,0 +1,36 @@
+/* Blu font faces — uncomment and add OTF files to public/fonts/ when available */
+/* @font-face { font-family: "Blibli"; src: url("%PUBLIC_URL%/fonts/Blibli_Regular.otf"); font-weight: 400; } */
+/* @font-face { font-family: "Blibli"; src: url("%PUBLIC_URL%/fonts/Blibli_Medium.otf"); font-weight: 500; } */
+/* @font-face { font-family: "Blibli"; src: url("%PUBLIC_URL%/fonts/Blibli_Bold.otf"); font-weight: 700; } */
+
+/* Blu design system CSS variables */
+:root {
+  --primary: #0072FF;
+  --primary-dark: #0050BD;
+  --primary-light: #E1F1FF;
+  --success: #02C82B;
+  --warning: #FFCD00;
+  --danger: #FF4646;
+  --text-primary: #000000;
+  --text-secondary: #60686E;
+  --background: #FFFFFF;
+  --surface: #F5F5F5;
+  --border: #E8E8E8;
+}
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  font-family: "Helvetica Neue", Arial, sans-serif;
+  font-size: 14px;
+  color: var(--text-primary);
+  background: var(--background);
+  -webkit-font-smoothing: antialiased;
+}
